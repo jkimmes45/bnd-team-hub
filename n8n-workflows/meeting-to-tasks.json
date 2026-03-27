@@ -1,0 +1,207 @@
+{
+  "name": "Fireflies Meeting → ClickUp Action Items",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fireflies-meeting",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-fireflies",
+      "name": "Webhook — Fireflies Post-Meeting",
+      "type": "@n8n/n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 380]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "meetingTitle",
+              "value": "={{ $json.body.meeting_title || $json.body.title || 'Untitled Meeting' }}",
+              "type": "string"
+            },
+            {
+              "id": "d2",
+              "name": "meetingDate",
+              "value": "={{ $json.body.meeting_date || $json.body.date || $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "d3",
+              "name": "summary",
+              "value": "={{ $json.body.summary || $json.body.ai_summary || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "d4",
+              "name": "actionItems",
+              "value": "={{ $json.body.action_items || $json.body.tasks || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "d5",
+              "name": "participants",
+              "value": "={{ $json.body.participants || $json.body.attendees || [] }}",
+              "type": "string"
+            },
+            {
+              "id": "d6",
+              "name": "meetingUrl",
+              "value": "={{ $json.body.meeting_url || $json.body.url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "d7",
+              "name": "clickupListId",
+              "value": "={{ $json.body.clickup_list_id || $vars.CLICKUP_DEFAULT_TASKS_LIST_ID }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-meeting-fields",
+      "name": "Set — Parse Meeting Data",
+      "type": "@n8n/n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse action items from Fireflies summary/action_items payload.\n// Fireflies can send action items as:\n//   (a) A string with one item per line (possibly prefixed by -, *, numbers, or \"Action Item:\")\n//   (b) An array of strings\n//   (c) Embedded in the summary text after a header like \"Action Items:\"\n\nconst item = $input.first().json;\nconst rawActionItems = item.actionItems;\nconst summary = item.summary || '';\nconst meetingTitle = item.meetingTitle;\nconst meetingDate = item.meetingDate;\nconst meetingUrl = item.meetingUrl;\nconst clickupListId = item.clickupListId;\n\n// Determine participants as a comma-separated string\nlet participantList = '';\nif (Array.isArray(item.participants)) {\n  participantList = item.participants\n    .map(p => typeof p === 'object' ? (p.email || p.name || '') : p)\n    .filter(Boolean)\n    .join(', ');\n} else if (typeof item.participants === 'string') {\n  participantList = item.participants;\n}\n\n// Parse action items into an array\nlet tasks = [];\nif (Array.isArray(rawActionItems) && rawActionItems.length > 0) {\n  tasks = rawActionItems.map(t => typeof t === 'string' ? t.trim() : JSON.stringify(t)).filter(Boolean);\n} else if (typeof rawActionItems === 'string' && rawActionItems.trim()) {\n  // Split on newlines or semicolons, strip bullet/number prefixes\n  tasks = rawActionItems\n    .split(/[\\n;]+/)\n    .map(line => line.replace(/^[-*•\\d.]+\\s*/, '').trim())\n    .filter(t => t.length > 5);\n} else {\n  // Try to extract from summary text\n  const actionHeader = /action items?[:\\s]+/i;\n  const summaryIdx = summary.search(actionHeader);\n  if (summaryIdx !== -1) {\n    const afterHeader = summary.slice(summaryIdx).replace(actionHeader, '');\n    tasks = afterHeader\n      .split(/[\\n;]+/)\n      .slice(0, 20) // cap at 20 items\n      .map(line => line.replace(/^[-*•\\d.]+\\s*/, '').trim())\n      .filter(t => t.length > 5);\n  }\n}\n\nif (tasks.length === 0) {\n  // Fallback: create a single task to review the meeting notes\n  tasks = [`Review meeting notes and extract action items: ${meetingTitle}`];\n}\n\n// Return one item per task\nreturn tasks.map((taskName, idx) => ({\n  json: {\n    taskName,\n    taskIndex: idx + 1,\n    totalTasks: tasks.length,\n    meetingTitle,\n    meetingDate,\n    meetingUrl,\n    participantList,\n    summary,\n    clickupListId\n  }\n}));"
+      },
+      "id": "node-code-parse-actions",
+      "name": "Code — Parse Action Items",
+      "type": "@n8n/n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 380]
+    },
+    {
+      "parameters": {
+        "resource": "task",
+        "operation": "create",
+        "listId": "={{ $json.clickupListId }}",
+        "name": "={{ $json.taskName }}",
+        "additionalFields": {
+          "description": "=**Action item from meeting:** {{ $json.meetingTitle }}\n**Date:** {{ $json.meetingDate.split('T')[0] }}\n**Participants:** {{ $json.participantList }}\n\n---\n\n**Meeting Summary:**\n{{ $json.summary }}\n\n---\n\n*Task {{ $json.taskIndex }} of {{ $json.totalTasks }} extracted by BND Automation from Fireflies.*\n{{ $json.meetingUrl ? '**Full transcript:** ' + $json.meetingUrl : '' }}",
+          "status": "Backlog",
+          "priority": 3,
+          "tags": ["meeting-action", "fireflies"]
+        }
+      },
+      "id": "node-clickup-action-task",
+      "name": "ClickUp — Create Action Task",
+      "type": "@n8n/n8n-nodes-base.clickUp",
+      "typeVersion": 1,
+      "position": [900, 300],
+      "credentials": {
+        "clickUpApi": {
+          "id": "clickup-cred",
+          "name": "ClickUp API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aggregate all created tasks and build a summary email.\n// This runs after all ClickUp tasks have been created.\n\nconst items = $input.all();\nif (!items || items.length === 0) {\n  return [{ json: { skip: true } }];\n}\n\nconst firstItem = items[0].json;\nconst meetingTitle = firstItem.meetingTitle || 'Unknown Meeting';\nconst meetingDate = (firstItem.meetingDate || '').split('T')[0];\nconst meetingUrl = firstItem.meetingUrl || '';\nconst participantList = firstItem.participantList || '';\n\nconst taskLines = items\n  .filter(i => i.json.taskName)\n  .map((i, idx) => {\n    const url = i.json.url || '';\n    return `  ${idx + 1}. ${i.json.taskName}${url ? ' — ' + url : ''}`;\n  })\n  .join('\\n');\n\nconst participantEmails = participantList\n  .split(',')\n  .map(p => p.trim())\n  .filter(p => p.includes('@'));\n\nreturn [{\n  json: {\n    meetingTitle,\n    meetingDate,\n    meetingUrl,\n    taskLines,\n    taskCount: items.length,\n    participantEmails,\n    primaryEmail: participantEmails[0] || 'josh@bearnorthdigital.com'\n  }\n}];"
+      },
+      "id": "node-code-build-summary",
+      "name": "Code — Build Task Summary",
+      "type": "@n8n/n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 500]
+    },
+    {
+      "parameters": {
+        "sendTo": "josh@bearnorthdigital.com",
+        "subject": "=[BND] Meeting Action Items Created — {{ $json.meetingTitle }}",
+        "emailType": "html",
+        "message": "=<p>Hi team,</p>\n\n<p>{{ $json.taskCount }} ClickUp task(s) were automatically created from the following meeting:</p>\n\n<p><strong>Meeting:</strong> {{ $json.meetingTitle }}<br>\n<strong>Date:</strong> {{ $json.meetingDate }}<br>\n<strong>Participants:</strong> {{ $('Code — Parse Action Items').first().json.participantList }}</p>\n\n{{ $json.meetingUrl ? '<p><strong>Transcript:</strong> <a href=\"' + $json.meetingUrl + '\">' + $json.meetingUrl + '</a></p>' : '' }}\n\n<p><strong>Tasks created:</strong></p>\n<pre style=\"background: #f4f4f4; padding: 12px; border-radius: 4px; font-family: monospace;\">{{ $json.taskLines }}</pre>\n\n<p>Please review, assign, and set due dates in ClickUp.</p>\n\n<p>— Bear North Digital Automation</p>",
+        "options": {
+          "senderName": "BND Automation"
+        }
+      },
+      "id": "node-gmail-task-summary",
+      "name": "Gmail — Send Task Summary",
+      "type": "@n8n/n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1120, 500],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-cred",
+          "name": "Gmail OAuth2 (josh@bearnorthdigital.com)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"status\": \"processed\" }"
+      },
+      "id": "node-respond-fireflies",
+      "name": "Respond to Webhook",
+      "type": "@n8n/n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 380]
+    }
+  ],
+  "connections": {
+    "Webhook — Fireflies Post-Meeting": {
+      "main": [
+        [
+          { "node": "Set — Parse Meeting Data", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Set — Parse Meeting Data": {
+      "main": [
+        [
+          { "node": "Code — Parse Action Items", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Code — Parse Action Items": {
+      "main": [
+        [
+          { "node": "ClickUp — Create Action Task", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "ClickUp — Create Action Task": {
+      "main": [
+        [
+          { "node": "Code — Build Task Summary", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Code — Build Task Summary": {
+      "main": [
+        [
+          { "node": "Gmail — Send Task Summary", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Gmail — Send Task Summary": {
+      "main": [
+        [
+          { "node": "Respond to Webhook", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "id": "bnd-meeting-to-tasks",
+  "meta": {
+    "instanceId": "bearnorth-n8n-cloud"
+  },
+  "tags": ["meetings", "fireflies", "clickup", "action-items"],
+  "notes": "SETUP REQUIRED:\n1. In Fireflies: Settings → Integrations → Webhooks → add this webhook URL.\n2. Fireflies sends a POST after each meeting is processed (typically 15-30min post-meeting).\n3. Set CLICKUP_DEFAULT_TASKS_LIST_ID as the fallback list for action items.\n4. To route tasks to per-client lists: add a lookup in the Code node based on meeting title keywords or participant email domain.\n5. The parser handles Fireflies' action_items array and can also extract from summary text as fallback.\n6. Summary email goes to josh@bearnorthdigital.com by default. Update to send to all participants if desired."
+}

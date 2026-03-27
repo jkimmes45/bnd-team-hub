@@ -1,0 +1,430 @@
+{
+  "name": "New Lead Alert — WhatConverts",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatconverts-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-lead",
+      "name": "Webhook — WhatConverts Lead",
+      "type": "@n8n/n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 380]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "leadId",
+              "value": "={{ $json.body.lead_id || $json.body.id }}",
+              "type": "string"
+            },
+            {
+              "id": "b2",
+              "name": "clientName",
+              "value": "={{ $json.body.account_name || $json.body.profile_name }}",
+              "type": "string"
+            },
+            {
+              "id": "b3",
+              "name": "leadType",
+              "value": "={{ $json.body.lead_type }}",
+              "type": "string"
+            },
+            {
+              "id": "b4",
+              "name": "callerPhone",
+              "value": "={{ $json.body.caller_number || $json.body.phone_number || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b5",
+              "name": "callerEmail",
+              "value": "={{ $json.body.email_address || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b6",
+              "name": "leadSource",
+              "value": "={{ $json.body.lead_source || 'Unknown' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7",
+              "name": "keyword",
+              "value": "={{ $json.body.keyword || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b8",
+              "name": "landingPage",
+              "value": "={{ $json.body.landing_page_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b9",
+              "name": "callerName",
+              "value": "={{ $json.body.caller_name || $json.body.form_name || 'Unknown Caller' }}",
+              "type": "string"
+            },
+            {
+              "id": "b10",
+              "name": "clientEmail",
+              "value": "={{ $json.body.client_email || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b11",
+              "name": "clickupListId",
+              "value": "={{ $json.body.clickup_list_id || $vars.CLICKUP_DEFAULT_LEADS_LIST_ID }}",
+              "type": "string"
+            },
+            {
+              "id": "b12",
+              "name": "receivedAt",
+              "value": "={{ $now.toFormat('yyyy-MM-dd HH:mm') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-lead-fields",
+      "name": "Set — Parse Lead Data",
+      "type": "@n8n/n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 380]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "rules": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": false },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.leadSource.toLowerCase() }}",
+                    "rightValue": "google",
+                    "operator": { "type": "string", "operation": "contains" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Google Ads"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": false },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.leadSource.toLowerCase() }}",
+                    "rightValue": "organic",
+                    "operator": { "type": "string", "operation": "contains" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Organic"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": false },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.leadSource.toLowerCase() }}",
+                    "rightValue": "direct",
+                    "operator": { "type": "string", "operation": "contains" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Direct"
+            }
+          ],
+          "fallbackOutput": "extra"
+        },
+        "options": {}
+      },
+      "id": "node-switch-source",
+      "name": "Switch — Lead Source",
+      "type": "@n8n/n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [680, 380]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "sourceLabel",
+              "value": "Google Ads",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "sourcePriority",
+              "value": 1,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-google-ads",
+      "name": "Set — Google Ads Label",
+      "type": "@n8n/n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3",
+              "name": "sourceLabel",
+              "value": "Organic SEO",
+              "type": "string"
+            },
+            {
+              "id": "c4",
+              "name": "sourcePriority",
+              "value": 2,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-organic",
+      "name": "Set — Organic Label",
+      "type": "@n8n/n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 360]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c5",
+              "name": "sourceLabel",
+              "value": "Direct",
+              "type": "string"
+            },
+            {
+              "id": "c6",
+              "name": "sourcePriority",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-direct",
+      "name": "Set — Direct Label",
+      "type": "@n8n/n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 520]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c7",
+              "name": "sourceLabel",
+              "value": "={{ $json.leadSource }}",
+              "type": "string"
+            },
+            {
+              "id": "c8",
+              "name": "sourcePriority",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-other",
+      "name": "Set — Other Source Label",
+      "type": "@n8n/n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 680]
+    },
+    {
+      "parameters": {
+        "resource": "task",
+        "operation": "create",
+        "listId": "={{ $json.clickupListId }}",
+        "name": "=New Lead — {{ $json.callerName }} ({{ $json.leadType }}) via {{ $json.sourceLabel }}",
+        "additionalFields": {
+          "description": "=**New Lead from WhatConverts**\n\n- **Lead ID:** {{ $json.leadId }}\n- **Caller / Contact:** {{ $json.callerName }}\n- **Phone:** {{ $json.callerPhone }}\n- **Email:** {{ $json.callerEmail }}\n- **Lead Type:** {{ $json.leadType }}\n- **Source:** {{ $json.sourceLabel }}\n- **Keyword:** {{ $json.keyword }}\n- **Landing Page:** {{ $json.landingPage }}\n- **Received:** {{ $json.receivedAt }}\n- **Client:** {{ $json.clientName }}",
+          "status": "Backlog",
+          "priority": "={{ $json.sourcePriority }}",
+          "tags": ["lead", "={{ $json.sourceLabel.toLowerCase().replace(' ', '-') }}"]
+        }
+      },
+      "id": "node-clickup-lead-task",
+      "name": "ClickUp — Create Lead Task",
+      "type": "@n8n/n8n-nodes-base.clickUp",
+      "typeVersion": 1,
+      "position": [1120, 380],
+      "credentials": {
+        "clickUpApi": {
+          "id": "clickup-cred",
+          "name": "ClickUp API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Set — Parse Lead Data').item.json.clientEmail || 'josh@bearnorthdigital.com' }}",
+        "subject": "=New Lead Alert: {{ $('Set — Parse Lead Data').item.json.callerName }} — {{ $('Set — Parse Lead Data').item.json.clientName }}",
+        "emailType": "html",
+        "message": "=<p>You have a new lead!</p>\n\n<table style=\"border-collapse: collapse; width: 100%; max-width: 600px;\">\n  <tr style=\"background: #f4f4f4;\"><th style=\"padding: 8px; text-align: left;\">Field</th><th style=\"padding: 8px; text-align: left;\">Value</th></tr>\n  <tr><td style=\"padding: 8px; border-bottom: 1px solid #eee;\"><strong>Contact</strong></td><td style=\"padding: 8px; border-bottom: 1px solid #eee;\">{{ $('Set — Parse Lead Data').item.json.callerName }}</td></tr>\n  <tr><td style=\"padding: 8px; border-bottom: 1px solid #eee;\"><strong>Phone</strong></td><td style=\"padding: 8px; border-bottom: 1px solid #eee;\">{{ $('Set — Parse Lead Data').item.json.callerPhone }}</td></tr>\n  <tr><td style=\"padding: 8px; border-bottom: 1px solid #eee;\"><strong>Email</strong></td><td style=\"padding: 8px; border-bottom: 1px solid #eee;\">{{ $('Set — Parse Lead Data').item.json.callerEmail }}</td></tr>\n  <tr><td style=\"padding: 8px; border-bottom: 1px solid #eee;\"><strong>Lead Type</strong></td><td style=\"padding: 8px; border-bottom: 1px solid #eee;\">{{ $('Set — Parse Lead Data').item.json.leadType }}</td></tr>\n  <tr><td style=\"padding: 8px; border-bottom: 1px solid #eee;\"><strong>Source</strong></td><td style=\"padding: 8px; border-bottom: 1px solid #eee;\">{{ $('Set — Parse Lead Data').item.json.sourceLabel }}</td></tr>\n  <tr><td style=\"padding: 8px; border-bottom: 1px solid #eee;\"><strong>Keyword</strong></td><td style=\"padding: 8px; border-bottom: 1px solid #eee;\">{{ $('Set — Parse Lead Data').item.json.keyword }}</td></tr>\n  <tr><td style=\"padding: 8px;\"><strong>Received</strong></td><td style=\"padding: 8px;\">{{ $('Set — Parse Lead Data').item.json.receivedAt }}</td></tr>\n</table>\n\n<p style=\"margin-top: 16px;\"><strong>Landing Page:</strong> <a href=\"{{ $('Set — Parse Lead Data').item.json.landingPage }}\">{{ $('Set — Parse Lead Data').item.json.landingPage }}</a></p>\n\n<p>— Bear North Digital Lead Tracking</p>",
+        "options": {
+          "senderName": "BND Lead Alerts",
+          "replyTo": "josh@bearnorthdigital.com"
+        }
+      },
+      "id": "node-gmail-lead-alert",
+      "name": "Gmail — Lead Alert to Client",
+      "type": "@n8n/n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1340, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-cred",
+          "name": "Gmail OAuth2 (josh@bearnorthdigital.com)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $vars.GSHEET_LEAD_TRACKER_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Lead Tracker",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $('Set — Parse Lead Data').item.json.receivedAt }}",
+            "Lead ID": "={{ $('Set — Parse Lead Data').item.json.leadId }}",
+            "Client": "={{ $('Set — Parse Lead Data').item.json.clientName }}",
+            "Contact Name": "={{ $('Set — Parse Lead Data').item.json.callerName }}",
+            "Phone": "={{ $('Set — Parse Lead Data').item.json.callerPhone }}",
+            "Email": "={{ $('Set — Parse Lead Data').item.json.callerEmail }}",
+            "Lead Type": "={{ $('Set — Parse Lead Data').item.json.leadType }}",
+            "Source": "={{ $('Set — Parse Lead Data').item.json.sourceLabel }}",
+            "Keyword": "={{ $('Set — Parse Lead Data').item.json.keyword }}",
+            "Landing Page": "={{ $('Set — Parse Lead Data').item.json.landingPage }}",
+            "ClickUp Task": "={{ $('ClickUp — Create Lead Task').item.json.url }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-gsheets-lead-log",
+      "name": "Google Sheets — Log Lead",
+      "type": "@n8n/n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1340, 480],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "gsheets-cred",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"status\": \"received\" }"
+      },
+      "id": "node-respond-lead",
+      "name": "Respond to Webhook",
+      "type": "@n8n/n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, 380]
+    }
+  ],
+  "connections": {
+    "Webhook — WhatConverts Lead": {
+      "main": [
+        [
+          { "node": "Set — Parse Lead Data", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Set — Parse Lead Data": {
+      "main": [
+        [
+          { "node": "Switch — Lead Source", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Switch — Lead Source": {
+      "main": [
+        [{ "node": "Set — Google Ads Label", "type": "main", "index": 0 }],
+        [{ "node": "Set — Organic Label", "type": "main", "index": 0 }],
+        [{ "node": "Set — Direct Label", "type": "main", "index": 0 }],
+        [{ "node": "Set — Other Source Label", "type": "main", "index": 0 }]
+      ]
+    },
+    "Set — Google Ads Label": {
+      "main": [[{ "node": "ClickUp — Create Lead Task", "type": "main", "index": 0 }]]
+    },
+    "Set — Organic Label": {
+      "main": [[{ "node": "ClickUp — Create Lead Task", "type": "main", "index": 0 }]]
+    },
+    "Set — Direct Label": {
+      "main": [[{ "node": "ClickUp — Create Lead Task", "type": "main", "index": 0 }]]
+    },
+    "Set — Other Source Label": {
+      "main": [[{ "node": "ClickUp — Create Lead Task", "type": "main", "index": 0 }]]
+    },
+    "ClickUp — Create Lead Task": {
+      "main": [
+        [
+          { "node": "Gmail — Lead Alert to Client", "type": "main", "index": 0 },
+          { "node": "Google Sheets — Log Lead", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets — Log Lead": {
+      "main": [
+        [
+          { "node": "Respond to Webhook", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "id": "bnd-lead-notification",
+  "meta": {
+    "instanceId": "bearnorth-n8n-cloud"
+  },
+  "tags": ["leads", "whatconverts", "clients"],
+  "notes": "SETUP REQUIRED:\n1. In WhatConverts: Settings → Integrations → Webhooks → Add webhook URL from this node.\n2. Set CLICKUP_DEFAULT_LEADS_LIST_ID variable for fallback list (when no per-account mapping exists).\n3. Set GSHEET_LEAD_TRACKER_ID to your Lead Tracker sheet ID.\n4. To route leads per client: add 'clickup_list_id' to the WhatConverts webhook payload via custom fields, or build a lookup table in the Code node.\n5. clientEmail in payload routes notification to client; falls back to josh@bearnorthdigital.com."
+}

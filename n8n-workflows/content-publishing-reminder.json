@@ -1,0 +1,235 @@
+{
+  "name": "Content Calendar Publishing Reminder",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtDay": [5],
+              "triggerAtHour": 15,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-content",
+      "name": "Schedule — Every Friday 3PM",
+      "type": "@n8n/n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "readRows",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $vars.GSHEET_CONTENT_CALENDAR_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content Calendar",
+          "mode": "name"
+        },
+        "options": {
+          "returnAllRows": true
+        }
+      },
+      "id": "node-gsheets-content-cal",
+      "name": "Google Sheets — Get Content Calendar",
+      "type": "@n8n/n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "gsheets-cred",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Find content posts due next week (Mon-Sun).\nconst items = $input.all();\nconst now = new Date();\n\n// Calculate next Monday and next Sunday\nconst dayOfWeek = now.getDay(); // 0=Sun, 5=Fri\nconst daysUntilNextMonday = dayOfWeek === 0 ? 1 : 8 - dayOfWeek;\nconst nextMonday = new Date(now);\nnextMonday.setDate(now.getDate() + daysUntilNextMonday);\nnextMonday.setHours(0, 0, 0, 0);\n\nconst nextSunday = new Date(nextMonday);\nnextSunday.setDate(nextMonday.getDate() + 6);\nnextSunday.setHours(23, 59, 59, 999);\n\nconst duePosts = [];\n\nfor (const item of items) {\n  const title = item.json['Title'] || item.json['Post Title'] || item.json['Content Title'];\n  const dueDateRaw = item.json['Due Date'] || item.json['Publish Date'] || item.json['Date'];\n  const status = (item.json['Status'] || '').toLowerCase();\n  const client = item.json['Client'] || item.json['Client Name'] || 'BND';\n  const contentType = item.json['Content Type'] || item.json['Type'] || 'Blog Post';\n  const assignedTo = item.json['Assigned To'] || item.json['Writer'] || '';\n  const clickupTaskId = item.json['ClickUp Task ID'] || '';\n  const clickupListId = item.json['ClickUp List ID'] || $vars.CLICKUP_DEFAULT_CONTENT_LIST_ID;\n\n  if (!title || !dueDateRaw) continue;\n  // Skip already published/complete\n  if (['published', 'complete', 'done', 'live'].includes(status)) continue;\n\n  const dueDate = new Date(dueDateRaw);\n  if (isNaN(dueDate.getTime())) continue;\n\n  if (dueDate >= nextMonday && dueDate <= nextSunday) {\n    duePosts.push({\n      json: {\n        title,\n        client,\n        contentType,\n        assignedTo,\n        status: item.json['Status'] || 'Not Started',\n        dueDateISO: dueDate.toISOString().split('T')[0],\n        dueDateTs: dueDate.getTime(),\n        clickupTaskId,\n        clickupListId,\n        isNew: !clickupTaskId\n      }\n    });\n  }\n}\n\nif (duePosts.length === 0) {\n  // No posts due — return a placeholder so downstream still runs\n  return [{ json: { noPosts: true, title: null } }];\n}\n\nreturn duePosts;"
+      },
+      "id": "node-code-filter-due",
+      "name": "Code — Filter Posts Due Next Week",
+      "type": "@n8n/n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.noPosts }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "notEquals" }
+            },
+            {
+              "leftValue": "={{ $json.isNew }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-new-task",
+      "name": "IF — New Task Needed",
+      "type": "@n8n/n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "resource": "task",
+        "operation": "create",
+        "listId": "={{ $json.clickupListId }}",
+        "name": "=Publish: {{ $json.title }} ({{ $json.client }})",
+        "additionalFields": {
+          "description": "=**Content Publishing Task**\n\n- **Title:** {{ $json.title }}\n- **Client:** {{ $json.client }}\n- **Type:** {{ $json.contentType }}\n- **Assigned To:** {{ $json.assignedTo }}\n- **Due:** {{ $json.dueDateISO }}\n\n**Publishing Checklist:**\n- [ ] Final copy review / proofread\n- [ ] SEO review: title tag, meta description, H1, internal links\n- [ ] Images optimized and alt text added\n- [ ] Publish or schedule in WordPress/CMS\n- [ ] Submit URL to Google Search Console for indexing\n- [ ] Share to social (if applicable)\n- [ ] Update Content Calendar sheet status to 'Published'",
+          "status": "Backlog",
+          "priority": 2,
+          "dueDate": "={{ $json.dueDateTs }}",
+          "tags": ["content", "publishing"]
+        }
+      },
+      "id": "node-clickup-content-task",
+      "name": "ClickUp — Create Content Task",
+      "type": "@n8n/n8n-nodes-base.clickUp",
+      "typeVersion": 1,
+      "position": [1120, 200],
+      "credentials": {
+        "clickUpApi": {
+          "id": "clickup-cred",
+          "name": "ClickUp API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "task",
+        "operation": "update",
+        "taskId": "={{ $json.clickupTaskId }}",
+        "updateFields": {
+          "status": "In Progress",
+          "priority": 2
+        }
+      },
+      "id": "node-clickup-update-task",
+      "name": "ClickUp — Update Existing Task",
+      "type": "@n8n/n8n-nodes-base.clickUp",
+      "typeVersion": 1,
+      "position": [1120, 400],
+      "credentials": {
+        "clickUpApi": {
+          "id": "clickup-cred",
+          "name": "ClickUp API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the weekly content digest\nconst items = $input.all();\nconst now = new Date();\n\n// Get next week date range\nconst dayOfWeek = now.getDay();\nconst daysUntilNextMonday = dayOfWeek === 0 ? 1 : 8 - dayOfWeek;\nconst nextMonday = new Date(now);\nnextMonday.setDate(now.getDate() + daysUntilNextMonday);\nconst nextSunday = new Date(nextMonday);\nnextSunday.setDate(nextMonday.getDate() + 6);\n\nconst weekRange = `${nextMonday.toLocaleDateString('en-US', {month:'short',day:'numeric'})} – ${nextSunday.toLocaleDateString('en-US', {month:'short',day:'numeric',year:'numeric'})}`;\n\nconst validItems = items.filter(i => i.json.title && !i.json.noPosts);\n\nif (validItems.length === 0) {\n  return [{\n    json: {\n      weekRange,\n      postCount: 0,\n      postLines: '  No content due next week.',\n      hasContent: false\n    }\n  }];\n}\n\nconst postLines = validItems\n  .map(i => `  • [${i.json.dueDateISO}] ${i.json.title} (${i.json.client} — ${i.json.contentType})${i.json.assignedTo ? ' → ' + i.json.assignedTo : ''}`)\n  .join('\\n');\n\nreturn [{\n  json: {\n    weekRange,\n    postCount: validItems.length,\n    postLines,\n    hasContent: true\n  }\n}];"
+      },
+      "id": "node-code-content-digest",
+      "name": "Code — Build Content Digest",
+      "type": "@n8n/n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 580]
+    },
+    {
+      "parameters": {
+        "sendTo": "josh@bearnorthdigital.com",
+        "subject": "=[BND] Content Due Next Week — {{ $json.weekRange }}",
+        "emailType": "html",
+        "message": "=<p>Happy Friday,</p>\n\n<p>Here's your content publishing digest for next week ({{ $json.weekRange }}):</p>\n\n{{ $json.hasContent ? '<pre style=\"background: #f4f4f4; padding: 12px; border-radius: 4px; font-family: monospace;\">' + $json.postLines + '</pre>' : '<p><em>No content is due next week. Great — you\\'re ahead of schedule!</em></p>' }}\n\n{{ $json.hasContent ? '<p><strong>Total pieces:</strong> ' + $json.postCount + '</p><p>ClickUp tasks have been created or updated. Please review, assign, and begin final prep.</p>' : '' }}\n\n<p>Have a great weekend!<br>— Bear North Digital Automation</p>",
+        "options": {
+          "senderName": "BND Automation"
+        }
+      },
+      "id": "node-gmail-content-digest",
+      "name": "Gmail — Send Content Digest",
+      "type": "@n8n/n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1340, 580],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-cred",
+          "name": "Gmail OAuth2 (josh@bearnorthdigital.com)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule — Every Friday 3PM": {
+      "main": [
+        [
+          { "node": "Google Sheets — Get Content Calendar", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets — Get Content Calendar": {
+      "main": [
+        [
+          { "node": "Code — Filter Posts Due Next Week", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Code — Filter Posts Due Next Week": {
+      "main": [
+        [
+          { "node": "IF — New Task Needed", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "IF — New Task Needed": {
+      "main": [
+        [
+          { "node": "ClickUp — Create Content Task", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "ClickUp — Update Existing Task", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "ClickUp — Create Content Task": {
+      "main": [
+        [
+          { "node": "Code — Build Content Digest", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "ClickUp — Update Existing Task": {
+      "main": [
+        [
+          { "node": "Code — Build Content Digest", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Code — Build Content Digest": {
+      "main": [
+        [
+          { "node": "Gmail — Send Content Digest", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "America/Chicago"
+  },
+  "id": "bnd-content-publishing-reminder",
+  "meta": {
+    "instanceId": "bearnorth-n8n-cloud"
+  },
+  "tags": ["content", "schedule", "publishing"],
+  "notes": "SETUP REQUIRED:\n1. Set GSHEET_CONTENT_CALENDAR_ID to your Content Calendar Google Sheet ID.\n2. Required columns: Title, Due Date, Client, Content Type, Status, Assigned To, ClickUp Task ID (optional), ClickUp List ID (optional).\n3. Set CLICKUP_DEFAULT_CONTENT_LIST_ID as fallback list.\n4. Runs every Friday at 3PM Central.\n5. If a row has a ClickUp Task ID it will UPDATE the existing task; otherwise it creates a new one.\n6. Status values that skip task creation: 'Published', 'Complete', 'Done', 'Live'."
+}

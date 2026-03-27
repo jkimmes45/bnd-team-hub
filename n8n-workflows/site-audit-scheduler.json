@@ -1,0 +1,164 @@
+{
+  "name": "Monthly Site Audit Scheduler",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtDayOfMonth": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-audit",
+      "name": "Schedule — 1st of Month 9AM",
+      "type": "@n8n/n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "readRows",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $vars.GSHEET_SEO_CLIENTS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SEO Clients",
+          "mode": "name"
+        },
+        "options": {
+          "returnAllRows": true
+        }
+      },
+      "id": "node-gsheets-seo-clients",
+      "name": "Google Sheets — Get SEO Clients",
+      "type": "@n8n/n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "gsheets-cred",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate due date (5 business days from today) and prepare task data.\nconst items = $input.all();\nconst now = new Date();\n\n// Add 5 calendar days (simple approach; adjust for weekends if needed)\nconst dueDate = new Date(now);\ndueDate.setDate(dueDate.getDate() + 5);\n// Skip weekend: if due date lands on Sat push to Mon\nif (dueDate.getDay() === 6) dueDate.setDate(dueDate.getDate() + 2);\nif (dueDate.getDay() === 0) dueDate.setDate(dueDate.getDate() + 1);\n\nconst month = now.toLocaleString('default', { month: 'long' });\nconst year = now.getFullYear();\n\nreturn items\n  .filter(i => i.json['Client Name'])\n  .map(i => ({\n    json: {\n      clientName: i.json['Client Name'],\n      website: i.json['Website URL'] || '',\n      clickupListId: i.json['ClickUp List ID'] || $vars.CLICKUP_DEFAULT_SEO_LIST_ID,\n      assignedTo: i.json['Assigned To'] || '',\n      dueDateISO: dueDate.toISOString().split('T')[0],\n      dueDateTs: dueDate.getTime(),\n      month,\n      year\n    }\n  }));"
+      },
+      "id": "node-code-audit-prep",
+      "name": "Code — Prepare Audit Data",
+      "type": "@n8n/n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "resource": "task",
+        "operation": "create",
+        "listId": "={{ $json.clickupListId }}",
+        "name": "=Run Monthly SEO Audit — {{ $json.clientName }} ({{ $json.month }} {{ $json.year }})",
+        "additionalFields": {
+          "description": "=**Monthly SEO Audit — {{ $json.clientName }}**\n\n**Period:** {{ $json.month }} {{ $json.year }}\n**Website:** {{ $json.website }}\n**Due:** {{ $json.dueDateISO }}\n\n**Audit Checklist:**\n- [ ] Crawl site with site audit tool (`~/Claude/_tools/site-audit/`)\n- [ ] Check Google Search Console for crawl errors, manual actions, Core Web Vitals\n- [ ] Review organic traffic trends in GA4\n- [ ] Check ranking movements (target keywords)\n- [ ] Review backlink profile for new/lost links\n- [ ] Check page speed scores (PageSpeed Insights)\n- [ ] Review on-page SEO: title tags, meta descriptions, H1s\n- [ ] Check for new indexation issues (noindex, canonicals)\n- [ ] Review internal linking gaps\n- [ ] Document findings in audit report\n- [ ] Update Google Sheet with monthly metrics\n- [ ] Send summary to client if included in service tier",
+          "status": "Backlog",
+          "priority": 2,
+          "dueDate": "={{ $json.dueDateTs }}",
+          "tags": ["seo-audit", "monthly"]
+        }
+      },
+      "id": "node-clickup-audit-task",
+      "name": "ClickUp — Create Audit Task",
+      "type": "@n8n/n8n-nodes-base.clickUp",
+      "typeVersion": 1,
+      "position": [900, 200],
+      "credentials": {
+        "clickUpApi": {
+          "id": "clickup-cred",
+          "name": "ClickUp API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build team notification digest after all tasks created.\nconst items = $input.all();\nconst now = new Date();\nconst month = now.toLocaleString('default', { month: 'long' });\nconst year = now.getFullYear();\n\nconst clientLines = items\n  .filter(i => i.json.clientName)\n  .map(i => `  • ${i.json.clientName} — due ${i.json.dueDateISO}${i.json.website ? ' (' + i.json.website + ')' : ''}`)\n  .join('\\n');\n\nreturn [{\n  json: {\n    month,\n    year,\n    clientCount: items.length,\n    clientLines: clientLines || '  (no SEO clients found)',\n    dueDateISO: items[0]?.json?.dueDateISO || ''\n  }\n}];"
+      },
+      "id": "node-code-audit-digest",
+      "name": "Code — Build Audit Digest",
+      "type": "@n8n/n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 420]
+    },
+    {
+      "parameters": {
+        "sendTo": "josh@bearnorthdigital.com",
+        "subject": "=[BND] Monthly SEO Audits Scheduled — {{ $json.month }} {{ $json.year }}",
+        "emailType": "html",
+        "message": "=<p>Good morning,</p>\n\n<p>Monthly SEO audit tasks have been created in ClickUp for <strong>{{ $json.month }} {{ $json.year }}</strong>.</p>\n\n<p><strong>Clients scheduled ({{ $json.clientCount }}):</strong></p>\n<pre style=\"background: #f4f4f4; padding: 12px; border-radius: 4px; font-family: monospace;\">{{ $json.clientLines }}</pre>\n\n<p><strong>All audits due by:</strong> {{ $json.dueDateISO }}</p>\n\n<p>Each ClickUp task includes the full audit checklist. Please assign tasks to team members today.</p>\n\n<p>Audit tool: <code>~/Claude/_tools/site-audit/</code></p>\n\n<p>— Bear North Digital Automation</p>",
+        "options": {
+          "senderName": "BND Automation"
+        }
+      },
+      "id": "node-gmail-audit-notify",
+      "name": "Gmail — Send Audit Notification",
+      "type": "@n8n/n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1120, 420],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-cred",
+          "name": "Gmail OAuth2 (josh@bearnorthdigital.com)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule — 1st of Month 9AM": {
+      "main": [
+        [
+          { "node": "Google Sheets — Get SEO Clients", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets — Get SEO Clients": {
+      "main": [
+        [
+          { "node": "Code — Prepare Audit Data", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Code — Prepare Audit Data": {
+      "main": [
+        [
+          { "node": "ClickUp — Create Audit Task", "type": "main", "index": 0 },
+          { "node": "Code — Build Audit Digest", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Code — Build Audit Digest": {
+      "main": [
+        [
+          { "node": "Gmail — Send Audit Notification", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "America/Chicago"
+  },
+  "id": "bnd-site-audit-scheduler",
+  "meta": {
+    "instanceId": "bearnorth-n8n-cloud"
+  },
+  "tags": ["seo", "audit", "schedule", "monthly"],
+  "notes": "SETUP REQUIRED:\n1. Set GSHEET_SEO_CLIENTS_ID to your SEO Clients sheet ID.\n2. Sheet columns required: Client Name, Website URL, ClickUp List ID, Assigned To.\n3. Set CLICKUP_DEFAULT_SEO_LIST_ID as fallback list.\n4. Runs on the 1st of each month at 9AM Central.\n5. Due date is automatically set to 5 business days out.\n6. Pair with ~/Claude/_tools/site-audit/ for running the actual crawl."
+}

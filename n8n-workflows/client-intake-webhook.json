@@ -1,0 +1,254 @@
+{
+  "name": "Client Intake Webhook → Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "client-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-intake",
+      "name": "Webhook — Intake Form",
+      "type": "@n8n/n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "clientName",
+              "value": "={{ $json.body.client_name }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "clientEmail",
+              "value": "={{ $json.body.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "clientPhone",
+              "value": "={{ $json.body.phone }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "serviceType",
+              "value": "={{ $json.body.service_type }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "websiteUrl",
+              "value": "={{ $json.body.website_url }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "city",
+              "value": "={{ $json.body.city }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "kickoffDate",
+              "value": "={{ $now.plus(7, 'days').toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-fields",
+      "name": "Set — Parse Fields",
+      "type": "@n8n/n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "resource": "task",
+        "operation": "create",
+        "listId": "={{ $vars.CLICKUP_NEW_CLIENTS_LIST_ID }}",
+        "name": "=New Client: {{ $json.clientName }} — {{ $json.serviceType }}",
+        "additionalFields": {
+          "description": "=**New Client Intake**\n\n- **Name:** {{ $json.clientName }}\n- **Email:** {{ $json.clientEmail }}\n- **Phone:** {{ $json.clientPhone }}\n- **Service:** {{ $json.serviceType }}\n- **Website:** {{ $json.websiteUrl }}\n- **City:** {{ $json.city }}\n- **Received:** {{ $now.toFormat('yyyy-MM-dd HH:mm') }}\n\nKick-off call scheduled for {{ $json.kickoffDate }}.",
+          "status": "Backlog",
+          "priority": 2,
+          "dueDate": "={{ DateTime.fromISO($json.kickoffDate).toMillis() }}"
+        }
+      },
+      "id": "node-clickup-task",
+      "name": "ClickUp — Create Task",
+      "type": "@n8n/n8n-nodes-base.clickUp",
+      "typeVersion": 1,
+      "position": [680, 200],
+      "credentials": {
+        "clickUpApi": {
+          "id": "clickup-cred",
+          "name": "ClickUp API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Set — Parse Fields').item.json.clientEmail }}",
+        "subject": "=Welcome to Bear North Digital, {{ $('Set — Parse Fields').item.json.clientName }}!",
+        "emailType": "html",
+        "message": "=<p>Hi {{ $('Set — Parse Fields').item.json.clientName }},</p>\n\n<p>Thank you for reaching out to Bear North Digital! We're excited to learn more about your business and how we can help you grow.</p>\n\n<p><strong>What happens next:</strong></p>\n<ol>\n  <li>A member of our team will review your intake information within 1 business day.</li>\n  <li>We'll send a calendar invite for your kick-off call (tentatively scheduled for {{ $('Set — Parse Fields').item.json.kickoffDate.split('T')[0] }}).</li>\n  <li>After the call, we'll prepare a tailored proposal for your <strong>{{ $('Set — Parse Fields').item.json.serviceType }}</strong> project.</li>\n</ol>\n\n<p>In the meantime, feel free to reply to this email with any questions.</p>\n\n<p>Talk soon,<br>\n<strong>Josh Kimmes</strong><br>\nBear North Digital<br>\njosh@bearnorthdigital.com</p>",
+        "options": {
+          "senderName": "Bear North Digital",
+          "replyTo": "josh@bearnorthdigital.com"
+        }
+      },
+      "id": "node-gmail-welcome",
+      "name": "Gmail — Welcome Email",
+      "type": "@n8n/n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [680, 380],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-cred",
+          "name": "Gmail OAuth2 (josh@bearnorthdigital.com)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "josh@bearnorthdigital.com",
+          "mode": "id"
+        },
+        "start": "={{ $('Set — Parse Fields').item.json.kickoffDate }}",
+        "end": "={{ DateTime.fromISO($('Set — Parse Fields').item.json.kickoffDate).plus({ hours: 1 }).toISO() }}",
+        "additionalFields": {
+          "summary": "=Kick-Off Call — {{ $('Set — Parse Fields').item.json.clientName }}",
+          "description": "=Initial kick-off call with new client {{ $('Set — Parse Fields').item.json.clientName }}.\n\nService: {{ $('Set — Parse Fields').item.json.serviceType }}\nWebsite: {{ $('Set — Parse Fields').item.json.websiteUrl }}\nPhone: {{ $('Set — Parse Fields').item.json.clientPhone }}\nEmail: {{ $('Set — Parse Fields').item.json.clientEmail }}",
+          "attendees": [
+            {
+              "email": "={{ $('Set — Parse Fields').item.json.clientEmail }}"
+            },
+            {
+              "email": "josh@bearnorthdigital.com"
+            }
+          ]
+        }
+      },
+      "id": "node-gcal-event",
+      "name": "Google Calendar — Create Event",
+      "type": "@n8n/n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [680, 560],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "gcal-cred",
+          "name": "Google Calendar OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $vars.GSHEET_CLIENT_PIPELINE_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Client Pipeline",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date Added": "={{ $now.toFormat('yyyy-MM-dd') }}",
+            "Client Name": "={{ $('Set — Parse Fields').item.json.clientName }}",
+            "Email": "={{ $('Set — Parse Fields').item.json.clientEmail }}",
+            "Phone": "={{ $('Set — Parse Fields').item.json.clientPhone }}",
+            "Service Type": "={{ $('Set — Parse Fields').item.json.serviceType }}",
+            "Website": "={{ $('Set — Parse Fields').item.json.websiteUrl }}",
+            "City": "={{ $('Set — Parse Fields').item.json.city }}",
+            "Kick-Off Date": "={{ $('Set — Parse Fields').item.json.kickoffDate.split('T')[0] }}",
+            "Status": "New Lead",
+            "ClickUp Task": "={{ $('ClickUp — Create Task').item.json.url }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-gsheets-pipeline",
+      "name": "Google Sheets — Log to Pipeline",
+      "type": "@n8n/n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [900, 380],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "gsheets-cred",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"status\": \"success\", \"message\": \"Intake received\" }"
+      },
+      "id": "node-respond",
+      "name": "Respond to Webhook",
+      "type": "@n8n/n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1120, 380]
+    }
+  ],
+  "connections": {
+    "Webhook — Intake Form": {
+      "main": [
+        [
+          { "node": "Set — Parse Fields", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Set — Parse Fields": {
+      "main": [
+        [
+          { "node": "ClickUp — Create Task", "type": "main", "index": 0 },
+          { "node": "Gmail — Welcome Email", "type": "main", "index": 0 },
+          { "node": "Google Calendar — Create Event", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Gmail — Welcome Email": {
+      "main": [
+        [
+          { "node": "Google Sheets — Log to Pipeline", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets — Log to Pipeline": {
+      "main": [
+        [
+          { "node": "Respond to Webhook", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "id": "bnd-client-intake-webhook",
+  "meta": {
+    "instanceId": "bearnorth-n8n-cloud",
+    "templateCredsSetupCompleted": false
+  },
+  "tags": ["intake", "clients", "automation"],
+  "notes": "SETUP REQUIRED:\n1. Set workflow variable CLICKUP_NEW_CLIENTS_LIST_ID to your ClickUp 'New Clients' list ID.\n2. Set workflow variable GSHEET_CLIENT_PIPELINE_ID to your Google Sheet ID.\n3. Connect credentials: ClickUp API, Gmail OAuth2, Google Calendar OAuth2, Google Sheets OAuth2.\n4. Copy the webhook URL and paste into Gravity Forms / Typeform webhook settings.\n5. Test with a sample form submission before activating."
+}

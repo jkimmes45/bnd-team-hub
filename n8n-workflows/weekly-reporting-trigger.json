@@ -1,0 +1,199 @@
+{
+  "name": "Weekly Client Report Preparation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtDay": [1],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-trigger",
+      "name": "Schedule — Every Monday 8AM",
+      "type": "@n8n/n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "readRows",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $vars.GSHEET_ACTIVE_CLIENTS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Active Clients",
+          "mode": "name"
+        },
+        "options": {
+          "returnAllRows": true
+        }
+      },
+      "id": "node-gsheets-clients",
+      "name": "Google Sheets — Get Active Clients",
+      "type": "@n8n/n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "gsheets-cred",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if a monthly report is due this week.\n// Logic: report is due if today's date is within 7 days of the last day of the current month.\n\nconst now = new Date();\nconst year = now.getFullYear();\nconst month = now.getMonth(); // 0-indexed\n\n// Last day of current month\nconst lastDayOfMonth = new Date(year, month + 1, 0);\nconst daysUntilEOM = Math.floor((lastDayOfMonth - now) / (1000 * 60 * 60 * 24));\n\nconst items = $input.all();\nconst reportsDue = [];\n\nfor (const item of items) {\n  const clientName = item.json['Client Name'];\n  const reportingService = item.json['Service Type']; // e.g. \"Google Ads\", \"SEO\", \"All\"\n  const clickupListId = item.json['ClickUp List ID'];\n  const reportEmail = item.json['Report Email'] || item.json['Client Email'];\n\n  if (!clientName) continue;\n\n  // Consider report due if EOM is within 7 days OR it is the first week of the month (catch-up)\n  const isEOMWeek = daysUntilEOM <= 7;\n  const isFirstWeek = now.getDate() <= 7;\n\n  if (isEOMWeek || isFirstWeek) {\n    reportsDue.push({\n      json: {\n        clientName,\n        reportingService,\n        clickupListId,\n        reportEmail,\n        daysUntilEOM,\n        dueDateTs: lastDayOfMonth.getTime(),\n        dueDateISO: lastDayOfMonth.toISOString().split('T')[0],\n        month: lastDayOfMonth.toLocaleString('default', { month: 'long' }),\n        year: lastDayOfMonth.getFullYear()\n      }\n    });\n  }\n}\n\nreturn reportsDue;"
+      },
+      "id": "node-code-check-due",
+      "name": "Code — Check Report Due Dates",
+      "type": "@n8n/n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.clientName }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-has-client",
+      "name": "IF — Has Client Data",
+      "type": "@n8n/n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "resource": "task",
+        "operation": "create",
+        "listId": "={{ $json.clickupListId || $vars.CLICKUP_DEFAULT_REPORTING_LIST_ID }}",
+        "name": "=Prepare {{ $json.clientName }} — {{ $json.month }} {{ $json.year }} Report",
+        "additionalFields": {
+          "description": "=Monthly performance report for **{{ $json.clientName }}**.\n\n**Service(s):** {{ $json.reportingService }}\n**Report Period:** {{ $json.month }} {{ $json.year }}\n**Due:** {{ $json.dueDateISO }}\n**Send to:** {{ $json.reportEmail }}\n\n**Checklist:**\n- [ ] Pull Google Ads performance data\n- [ ] Pull GA4 / Search Console data\n- [ ] Pull ranking data from SEO tool\n- [ ] Compile call/lead count from WhatConverts\n- [ ] Write executive summary\n- [ ] Build Google Slides or PDF deck\n- [ ] Internal review\n- [ ] Send to client",
+          "status": "Backlog",
+          "priority": 2,
+          "dueDate": "={{ $json.dueDateTs }}"
+        }
+      },
+      "id": "node-clickup-report-task",
+      "name": "ClickUp — Create Report Task",
+      "type": "@n8n/n8n-nodes-base.clickUp",
+      "typeVersion": 1,
+      "position": [1120, 200],
+      "credentials": {
+        "clickUpApi": {
+          "id": "clickup-cred",
+          "name": "ClickUp API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aggregate all report tasks into a single digest summary\nconst items = $input.all();\nconst clientList = items\n  .filter(i => i.json.clientName)\n  .map(i => `  • ${i.json.clientName} — ${i.json.reportingService} (due ${i.json.dueDateISO})`)\n  .join('\\n');\n\nconst today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });\n\nreturn [{\n  json: {\n    subject: `[BND] Reports Due This Week — ${today}`,\n    clientList: clientList || 'No reports due this week.',\n    reportCount: items.length,\n    today\n  }\n}];"
+      },
+      "id": "node-code-digest",
+      "name": "Code — Build Team Digest",
+      "type": "@n8n/n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 420]
+    },
+    {
+      "parameters": {
+        "sendTo": "josh@bearnorthdigital.com",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "=<p>Good morning,</p>\n\n<p>Here are the client reports due this week ({{ $json.today }}):</p>\n\n<pre style=\"font-family: monospace; background: #f4f4f4; padding: 12px; border-radius: 4px;\">{{ $json.clientList }}</pre>\n\n<p><strong>Total reports:</strong> {{ $json.reportCount }}</p>\n\n<p>Tasks have been created in ClickUp. Please assign and begin data collection today.</p>\n\n<p>— Bear North Digital Automation</p>",
+        "options": {
+          "senderName": "BND Automation"
+        }
+      },
+      "id": "node-gmail-digest",
+      "name": "Gmail — Send Team Digest",
+      "type": "@n8n/n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1340, 420],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-cred",
+          "name": "Gmail OAuth2 (josh@bearnorthdigital.com)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule — Every Monday 8AM": {
+      "main": [
+        [
+          { "node": "Google Sheets — Get Active Clients", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets — Get Active Clients": {
+      "main": [
+        [
+          { "node": "Code — Check Report Due Dates", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Code — Check Report Due Dates": {
+      "main": [
+        [
+          { "node": "IF — Has Client Data", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "IF — Has Client Data": {
+      "main": [
+        [
+          { "node": "ClickUp — Create Report Task", "type": "main", "index": 0 },
+          { "node": "Code — Build Team Digest", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    },
+    "Code — Build Team Digest": {
+      "main": [
+        [
+          { "node": "Gmail — Send Team Digest", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "America/Chicago"
+  },
+  "id": "bnd-weekly-reporting-trigger",
+  "meta": {
+    "instanceId": "bearnorth-n8n-cloud"
+  },
+  "tags": ["reporting", "schedule", "clients"],
+  "notes": "SETUP REQUIRED:\n1. Set GSHEET_ACTIVE_CLIENTS_ID to your 'Active Clients' Google Sheet ID.\n2. Sheet must have columns: Client Name, Service Type, ClickUp List ID, Report Email.\n3. Set CLICKUP_DEFAULT_REPORTING_LIST_ID as a fallback when no per-client list ID is set.\n4. Activates every Monday at 8AM Central. Adjust timezone in settings if needed.\n5. Reports are flagged as due when EOM is 7 days away OR during the first week of the month."
+}
